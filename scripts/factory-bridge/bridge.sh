@@ -2,8 +2,8 @@
 # .github/factory/bridge.sh(kit 사본)의 Orca 판. kit 이 Orca 판을 받으면 이 파일을 지우고 kit 판으로 돌아간다.
 #
 # Mail bridge of the software factory (spec #249 "다리", #410). Not a workflow: a person's PC or server
-# runs it from cron (every 2 minutes). The factory itself never sends mail; this reads the repository
-# with gh and mails what waits for a person, once, as Orca mail (`orca orchestration send`).
+# runs it from cron (every 2 minutes). The factory itself never sends a message; this reads the repository
+# with gh and posts what waits for a person, once, to a notification webhook (JSON POST).
 #
 #   bridge.sh [--seed]
 #
@@ -63,30 +63,23 @@
 #    both arrive.
 #
 # Recipients. The bridge knows two logical recipients, `coord` (the coordinator session) and `boss`
-# (the owner's bot). Their Orca addresses are not in this script: the notify config (below) names them,
-# and send() alone turns a logical name into an Orca address. A process outside a terminal (cron) can
-# only send with `--from <a live terminal handle>`, so every run looks the coordinator terminal up
-# (`orca terminal list --worktree path:<BRIDGE_COORD_WORKTREE> --json`, the terminal titled
-# BRIDGE_COORD_TITLE) and every send is
+# (the owner's bot). Both arrive through one notification webhook (BRIDGE_WEBHOOK in the notify config);
+# the first line of the text says who it is for, and the receiver splits on it. send() alone knows that:
 #
-#   coord: orca orchestration send --type status --from <handle> --to <handle> \
-#            --subject "[<name> 공장] …" --body-file -
-#   boss:  orca orchestration send --type status --from <handle> --on <BRIDGE_BOSS_ON> --to <BRIDGE_BOSS_TO> …
+#   POST {"content": "<first line>\n\n<text>"}   (Content-Type: application/json; charset=utf-8)
+#   coord: first line "[공장 다리→<name>] <subject>"
+#   boss:  first line "[공장 다리→대장] <subject>"
 #
-# Without the coordinator terminal nothing is sent (and nothing remembered) that run. Logs and errors
-# name the logical recipient only, never an address or a handle.
+# Only a 2xx answer counts as sent. Without BRIDGE_WEBHOOK the bridge stops with exit 2; a refused or
+# unreachable webhook sends nothing and remembers nothing, so the next run tries again. The webhook
+# address is never printed or logged; logs and errors name the logical recipient only.
 #
 # <name> is the name part of FACTORY_REPO (owner/name), so one copy serves any repository's factory: run
 # one cron line per repository with its own FACTORY_REPO and notify config (#380).
 #
 # Notify config: an env-style file (KEY=value lines; `export `, quotes, blank and `#` lines allowed; it
 # is read, never sourced) at BRIDGE_NOTIFY_ENV. bridge-notify.env.example next to this script lists:
-#   BRIDGE_COORD_WORKTREE  the coordinator's folder (the `path:` worktree selector)
-#   BRIDGE_COORD_TITLE     the title of the coordinator's terminal in that folder
-#   BRIDGE_BOSS_ON         the Orca server of the owner's bot (`--on`)
-#   BRIDGE_BOSS_TO         the owner's bot (`--to`, e.g. bot:<name>)
-#   BRIDGE_LEGACY_COORD    optional: old recipient names of the coordinator in the state file
-#   BRIDGE_LEGACY_BOSS     optional: the same for the owner (both space- or comma-separated)
+#   BRIDGE_WEBHOOK  the notification webhook address (required)
 # A missing file or an empty required key stops the bridge with exit 2 naming what is missing.
 #
 # State file `sent` (one line per thing sent, per recipient):
@@ -99,10 +92,8 @@
 #   idle <queue> <recipient>               an idle mail
 #
 # <recipient> is a logical name (coord, boss). A line is written only after a successful send, so a failed
-# send is tried again next run (Orca mail has no idempotency key: the state file alone keeps a mail from
-# going twice). A state file written when recipients were mailbox addresses is moved over at the start of
-# every run: a last field listed in BRIDGE_LEGACY_COORD / BRIDGE_LEGACY_BOSS becomes coord / boss, so the
-# first run after the move sends nothing already sent. --seed remembers everything that would be sent now
+# send is tried again next run (a webhook has no idempotency key: the state file alone keeps a message
+# from going twice). --seed remembers everything that would be sent now
 # (comments, labels as they are now, idle) without sending: run it once when installing or upgrading, so
 # what already waits does not all arrive at once.
 #
@@ -131,7 +122,7 @@
 #   XDG_STATE_HOME        default ~/.local/state
 #
 # Exits 1 when a read or a send failed (the rest is still sent), 2 on a usage or setup error.
-# Needs bash, gh, jq and orca.
+# Needs bash, gh, jq and curl.
 set -u
 # origin_repo <dir>: owner/name of the GitHub `origin` remote of the git checkout at <dir>, or nothing.
 origin_repo() {
@@ -156,7 +147,7 @@ for v in BRIDGE_TO BRIDGE_TO_BOSS BRIDGE_TO_COORD; do
     echo "bridge: $v is ignored; the recipients are coord and boss, addressed by the notify config (BRIDGE_NOTIFY_ENV)" >&2
   fi
 done
-# The logical recipients. send() alone turns them into Orca addresses.
+# The logical recipients. send() alone turns them into the first line of the webhook text.
 TO_BOSS=boss
 TO_COORD=coord
 # words: split on commas, spaces and tabs, one per line, empty entries dropped.
@@ -179,17 +170,9 @@ conf() {
     index($0, k "=") == 1 { v = substr($0, length(k) + 2) }
     END { if (v ~ /^".*"$/ || v ~ /^\047.*\047$/) v = substr(v, 2, length(v) - 2); printf "%s", v }' "$NOTIFY_ENV"
 }
-COORD_WORKTREE=$(conf BRIDGE_COORD_WORKTREE)
-COORD_TITLE=$(conf BRIDGE_COORD_TITLE)
-BOSS_ON=$(conf BRIDGE_BOSS_ON)
-BOSS_TO=$(conf BRIDGE_BOSS_TO)
-missing=
-[ -n "$COORD_WORKTREE" ] || missing="$missing BRIDGE_COORD_WORKTREE"
-[ -n "$COORD_TITLE" ] || missing="$missing BRIDGE_COORD_TITLE"
-[ -n "$BOSS_ON" ] || missing="$missing BRIDGE_BOSS_ON"
-[ -n "$BOSS_TO" ] || missing="$missing BRIDGE_BOSS_TO"
-if [ -n "$missing" ]; then
-  echo "bridge: the notify config has no value for$missing; nothing sent" >&2
+WEBHOOK=$(conf BRIDGE_WEBHOOK)
+if [ -z "$WEBHOOK" ]; then
+  echo "bridge: the notify config has no value for BRIDGE_WEBHOOK; nothing sent" >&2
   exit 2
 fi
 # BRIDGE_TRUSTED_BOTS: bot logins trusted like github-actions[bot] (same separators), one per line.
@@ -221,61 +204,31 @@ since() {
 mkdir -p "$STATE_DIR" || { echo "bridge: cannot create $STATE_DIR" >&2; exit 2; }
 touch "$SENT"
 
-# Move a state file from mailbox addresses to the logical names (once; a moved file has nothing left to
-# move): a last field listed in BRIDGE_LEGACY_COORD / BRIDGE_LEGACY_BOSS becomes coord / boss.
-legacy_coord=$(words "$(conf BRIDGE_LEGACY_COORD)" | tr '\n' ' ')
-legacy_boss=$(words "$(conf BRIDGE_LEGACY_BOSS)" | tr '\n' ' ')
-if [ -n "$legacy_coord$legacy_boss" ]; then
-  awk -v c="$legacy_coord" -v b="$legacy_boss" '
-    BEGIN { n = split(c, a, " "); for (i = 1; i <= n; i++) m[a[i]] = "coord"
-            n = split(b, a, " "); for (i = 1; i <= n; i++) m[a[i]] = "boss" }
-    { sub(/\r$/, "") }
-    NF >= 2 && ($NF in m) { $NF = m[$NF]; moved++ }
-    { print }
-    END { print moved + 0 > "/dev/stderr" }' "$SENT" > "$SENT.new" 2> "$SENT.moved" \
-    || { echo "bridge: could not move the state file to the logical recipients" >&2; rm -f "$SENT.new" "$SENT.moved"; exit 2; }
-  moved=$(tr -d '\r' < "$SENT.moved"); rm -f "$SENT.moved"
-  if [ "${moved:-0}" -gt 0 ]; then
-    mv "$SENT.new" "$SENT" || { echo "bridge: could not write the state file" >&2; exit 2; }
-    echo "bridge: moved $moved state lines to the logical recipients"
-  else
-    rm -f "$SENT.new"
-  fi
-fi
-
 sent() { grep -qxF -- "$1" "$SENT"; }
 remember() { echo "$1" >> "$SENT"; }
 
 # --- sending -----------------------------------------------------------------------------------------
 
-# coord_handle: the handle of the coordinator terminal, looked up once per run (nothing when not found).
-coord_handle= coord_looked=false
-find_coord() {
-  if ! $coord_looked; then
-    coord_looked=true
-    local out
-    if out=$(orca terminal list --worktree "path:$COORD_WORKTREE" --json 2> /dev/null); then
-      coord_handle=$(printf '%s' "$out" | j -r --arg t "$COORD_TITLE" \
-        '[.result.terminals[]? | select(.title == $t) | .handle // empty] | first // empty' 2> /dev/null)
-    fi
-    [ -n "$coord_handle" ] \
-      || echo "bridge: the coordinator terminal is not open (BRIDGE_COORD_WORKTREE, BRIDGE_COORD_TITLE); nothing is sent this run" >&2
-  fi
-  [ -n "$coord_handle" ]
-}
-# send <coord|boss> <subject> <text>: one Orca mail. The only place that knows the Orca addresses; its
-# output and errors name no address or handle.
+# send <coord|boss> <subject> <text>: one webhook POST, {"content": "<first line>\n\n<text>"}. The only place
+# that knows the webhook; its output and errors name no address. The address goes to curl through a config
+# on stdin, so it is on no command line either. The content is cut at 1900 characters (a webhook caps the
+# length; a rejected message would be retried forever).
 send() {
-  find_coord || return 1
-  local rc=0
+  local head payload rc=0
   case $1 in
-    coord) printf '%s\n' "$3" | orca orchestration send --type status --from "$coord_handle" --to "$coord_handle" \
-             --subject "$2" --body-file - > /dev/null 2>&1 || rc=$? ;;
-    boss)  printf '%s\n' "$3" | orca orchestration send --type status --from "$coord_handle" --on "$BOSS_ON" \
-             --to "$BOSS_TO" --subject "$2" --body-file - > /dev/null 2>&1 || rc=$? ;;
+    coord) head="[공장 다리→$NAME] $2" ;;
+    boss)  head="[공장 다리→대장] $2" ;;
     *) return 1 ;;
   esac
-  [ "$rc" -eq 0 ] || echo "bridge: orca send to $1 failed (exit $rc)" >&2
+  payload=$(mktemp "${TMPDIR:-/tmp}/bridge-payload.XXXXXX") || return 1
+  if printf '%s\n\n%s' "$head" "$3" | jq -Rs '{content: (if length > 1900 then .[0:1899] + "…" else . end)}' > "$payload"; then
+    printf 'url = "%s"\n' "$WEBHOOK" | curl -fsS -o /dev/null --connect-timeout 10 --max-time 30 \
+      -H 'Content-Type: application/json; charset=utf-8' --data-binary "@$payload" -K - > /dev/null 2>&1 || rc=$?
+  else
+    rc=1
+  fi
+  rm -f "$payload"
+  [ "$rc" -eq 0 ] || echo "bridge: webhook send to $1 failed (exit $rc)" >&2
   return "$rc"
 }
 
@@ -438,7 +391,7 @@ for label in needs-decision ready-for-human factory-paused human-check; do
 $why
 
 할 일: $todo"
-      deliver "$base" "$recipients" "[$NAME 공장] $kind: #$n $title" "$text" "$label #$n"
+      deliver "$base" "$recipients" "$kind: #$n $title" "$text" "$label #$n"
       continue
     fi
     # The rest is a processing order for the coordinator (#437): it acts on this mail alone. BRIDGE_CC
@@ -466,7 +419,7 @@ $why
 2. 고침: $fix
 3. 재발 방지 장치: 같은 까닭으로 다시 사람에게 넘어오지 않게 공장 장치(스크립트·시험·workflow)를 고치는 티켓을 내거나 고친다.
 4. 결과 보고: 원인·고친 것·재발 방지 장치를 이슈 댓글로 남기고 보고한다."
-    subject="[$NAME 공장] $what: #$n $title"
+    subject="$what: #$n $title"
     deliver "$base" "$TO_COORD" "$subject" "$text" "$label #$n"
     cc=$(printf '%s\n' "$CC" | grep -vxF -- "$TO_COORD")
     deliver "$base" "$cc" "$subject" "$what #$n $title" "$label #$n (one line)"
@@ -576,7 +529,7 @@ while IFS=$'\t' read -r id kind n author value; do
 $body
 
 할 일: $todo"
-  subject="[$NAME 공장] $label: #$n $title"
+  subject="$label: #$n $title"
   while IFS= read -r to; do
     [ -n "$to" ] || continue
     if [ "$kind" = idle ]; then line="idle $value $to"
@@ -618,7 +571,7 @@ if [ -n "$queue" ]; then
 
 할 일: FACTORY_SPEC_QUEUE에 spec을 넣고 dispatch-next를 다시 돌린다(조율자 몫)."
     deliver "idle $queue" "$coord_and_cc" \
-      "[$NAME 공장] 공장 idle: 큐 $queue 끝" "$text" "idle ($queue)"
+      "공장 idle: 큐 $queue 끝" "$text" "idle ($queue)"
   fi
 fi
 
