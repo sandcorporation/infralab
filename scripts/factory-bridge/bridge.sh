@@ -68,7 +68,7 @@
 #
 #   POST {"content": "<first line>\n\n<text>"}   (Content-Type: application/json; charset=utf-8)
 #   coord: first line "[공장 다리→<name>] <subject>"
-#   boss:  first line "[공장 다리→대장] <subject>"
+#   boss:  first line "[공장 다리→boss] <subject>"
 #
 # Only a 2xx answer counts as sent. Without BRIDGE_WEBHOOK the bridge stops with exit 2; a refused or
 # unreachable webhook sends nothing and remembers nothing, so the next run tries again. The webhook
@@ -217,7 +217,7 @@ send() {
   local head payload rc=0
   case $1 in
     coord) head="[공장 다리→$NAME] $2" ;;
-    boss)  head="[공장 다리→대장] $2" ;;
+    boss)  head="[공장 다리→boss] $2" ;;
     *) return 1 ;;
   esac
   payload=$(mktemp "${TMPDIR:-/tmp}/bridge-payload.XXXXXX") || return 1

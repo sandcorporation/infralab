@@ -113,10 +113,10 @@ arg() {
 # first <send index from 0>: the whole first line of that message
 first() { jq -s -r --argjson i "$1" '.[$i].content | split("\n")[0]' "$FAKE_HOOK/sent.jsonl" | tr -d '\r'; }
 # tos: every message's logical recipient, space-separated. coord is "[공장 다리→facet] …" (the repository
-# name), boss is "[공장 다리→대장] …"; anything else shows as ?.
+# name), boss is "[공장 다리→boss] …"; anything else shows as ?.
 tos() {
   jq -s -r '[.[].content | split("\n")[0]
-    | if startswith("[공장 다리→대장] ") then "boss"
+    | if startswith("[공장 다리→boss] ") then "boss"
       elif test("^\\[공장 다리→[^]]+\\] ") then "coord" else "?" end] | join(" ")' \
     "$FAKE_HOOK/sent.jsonl" 2> /dev/null | tr -d '\r'
 }
@@ -259,10 +259,10 @@ export BRIDGE_CC="boss,,"
 run
 eq code 0 "$(code)"
 eq tos "boss coord boss coord boss" "$(tos)"
-eq "question subject" "[공장 다리→대장] 질문: #249 공장 개선" "$(arg 0 --subject)"
+eq "question subject" "[공장 다리→boss] 질문: #249 공장 개선" "$(arg 0 --subject)"
 has "cc state" "label 301 ready-for-human 2026-11-18T01:00:00Z boss" "$(state)"
 eq "cc gets one line (#437)" "사람 넘김(other) #301 티켓 하나" "$(arg 2 --body)"
-eq "cc subject carries the code" "[공장 다리→대장] 사람 넘김(other): #301 티켓 하나" "$(arg 2 --subject)"
+eq "cc subject carries the code" "[공장 다리→boss] 사람 넘김(other): #301 티켓 하나" "$(arg 2 --subject)"
 has "coordinator gets the order" "할 일 — 이 메일이 처리 지시다" "$(arg 1 --body)"
 eq "the question is unchanged: no processing order" no \
   "$(case "$(arg 0 --body)" in *"처리 지시"*) echo yes ;; *) echo no ;; esac)"
@@ -336,7 +336,7 @@ comment 13 900 "<!-- factory-budget-daily 2026-11-17 -->"
 run
 eq code 0 "$(code)"
 eq "needs-decision boss; ready-for-human, human-check and a marker coord" "boss coord coord coord" "$(tos)"
-eq "boss first line" "[공장 다리→대장] 질문: #249 공장 개선" "$(first 0)"
+eq "boss first line" "[공장 다리→boss] 질문: #249 공장 개선" "$(first 0)"
 eq "coord first line" "[공장 다리→facet] 사람 넘김(other): #301 티켓 하나" "$(first 1)"
 eq "blank line then the text" "" "$(jq -s -r '.[0].content | split("\n")[1]' "$FAKE_HOOK/sent.jsonl")"
 eq "four POSTs" 4 "$(grep -c POST "$FAKE_HOOK/calls.log")"
@@ -715,7 +715,7 @@ export BRIDGE_CC=boss BRIDGE_HUMAN_CHECK_TO=boss
 run
 eq code 0 "$(code)"
 eq tos "boss boss" "$(tos)"
-eq subject "[공장 다리→대장] 사람 확인: #311 확인 남음" "$(arg 0 --subject)"
+eq subject "[공장 다리→boss] 사람 확인: #311 확인 남음" "$(arg 0 --subject)"
 eq "no processing order" no "$(case "$(arg 0 --body)" in *"처리 지시"*) echo yes ;; *) echo no ;; esac)"
 has "marker kind" "사람 확인" "$(arg 1 --subject)"
 has "marker todo" "미체크 항목을 손으로 확인해 체크한다" "$(arg 1 --body)"
