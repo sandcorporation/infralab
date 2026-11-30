@@ -502,10 +502,10 @@ while IFS=$'\t' read -r id kind n author value; do
       fi ;;
     queue-empty)
       label="spec 큐 바닥남"
-      todo="다음 spec을 FACTORY_SPEC_QUEUE에 넣는다(조율자 몫)." ;;
+      todo="다음 spec을 FACTORY_SPEC_QUEUE에 넣는다(저장소 담당 몫)." ;;
     idle)
       label="공장 idle"
-      todo="FACTORY_SPEC_QUEUE에 spec을 넣고 dispatch-next를 다시 돌린다(조율자 몫)." ;;
+      todo="FACTORY_SPEC_QUEUE에 spec을 넣고 dispatch-next를 다시 돌린다(저장소 담당 몫)." ;;
     stalled)
       label="공장 막힘"
       todo="위 사람 몫 이슈를 풀고 ready-for-human을 뗀다."
@@ -516,7 +516,7 @@ while IFS=$'\t' read -r id kind n author value; do
       esac ;;
     bench-regression)
       label="벤치 한도 초과"
-      todo="위 커밋 구간에서 한도를 넘긴 커밋을 찾아 고칠 티켓을 낸다(조율자 몫)." ;;
+      todo="위 커밋 구간에서 한도를 넘긴 커밋을 찾아 고칠 티켓을 낸다(저장소 담당 몫)." ;;
     human-check)
       label="사람 확인"
       todo=$human_check_todo ;;
@@ -569,7 +569,7 @@ if [ -n "$queue" ]; then
 
 큐의 spec이 모두 닫혔고 ready-for-agent·in-progress 열린 이슈가 없다.
 
-할 일: FACTORY_SPEC_QUEUE에 spec을 넣고 dispatch-next를 다시 돌린다(조율자 몫)."
+할 일: FACTORY_SPEC_QUEUE에 spec을 넣고 dispatch-next를 다시 돌린다(저장소 담당 몫)."
     deliver "idle $queue" "$coord_and_cc" \
       "공장 idle: 큐 $queue 끝" "$text" "idle ($queue)"
   fi
