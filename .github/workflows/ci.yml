@@ -15,8 +15,34 @@ permissions:
   contents: read
 
 jobs:
+  # 계획(#266): PR 에서 바뀐 파일이 전부 문서(scripts/changed.sh 가 정의)면 heavy=false. 필수 검사는 늘 결과를 내야 하니
+  # 아래 필수 잡은 건너뛰지 않고(건너뜀은 pr-merge.sh 가 받지 않는다) 단계만 건너뛰어 초록으로 끝낸다. PR 이 아니면(main push·dispatch) 늘 전체.
+  # plan 은 필수 검사가 아니다(check_required.sh 가 제외).
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      heavy: ${{ steps.plan.outputs.heavy }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: plan
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          heavy=true
+          if [ "$EVENT" = pull_request ]; then
+            kind=$(git diff --name-only "origin/${BASE_REF}...HEAD" | bash scripts/changed.sh)
+            [ "$kind" = docs ] && heavy=false
+          fi
+          echo "heavy=$heavy"
+          echo "heavy=$heavy" >> "$GITHUB_OUTPUT"
+
   backend:
     runs-on: ubuntu-latest
+    needs: plan
     timeout-minutes: 15
     services:
       postgres:
@@ -35,64 +61,83 @@ jobs:
       DJANGO_SECRET_KEY: ci-only-insecure-key
     steps:
       - uses: actions/checkout@v4
+        if: needs.plan.outputs.heavy == 'true'
       - uses: astral-sh/setup-uv@v5
+        if: needs.plan.outputs.heavy == 'true'
         with:
           enable-cache: true
           cache-dependency-glob: backend/uv.lock
       - run: uv python install 3.13
+        if: needs.plan.outputs.heavy == 'true'
         working-directory: backend
       - run: scripts/ci.sh backend
+        if: needs.plan.outputs.heavy == 'true'
 
   web:
     runs-on: ubuntu-latest
+    needs: plan
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+        if: needs.plan.outputs.heavy == 'true'
       - uses: actions/setup-node@v4
+        if: needs.plan.outputs.heavy == 'true'
         with:
           node-version: 26
           cache: npm
           cache-dependency-path: web/package-lock.json
       - run: scripts/ci.sh web
+        if: needs.plan.outputs.heavy == 'true'
 
   agent:
     runs-on: ubuntu-latest
+    needs: plan
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+        if: needs.plan.outputs.heavy == 'true'
       - uses: actions/setup-go@v5
+        if: needs.plan.outputs.heavy == 'true'
         with:
           go-version-file: agent/go.mod
           cache-dependency-path: agent/go.sum
       - run: scripts/ci.sh agent
+        if: needs.plan.outputs.heavy == 'true'
 
   # 공개 주소 /exam-proxy → web(nginx) → proxy 경로·한도 시험(도커). web/nginx.conf·proxy/ 를 바꾸면 여기서 깨진다.
   exam-proxy-route:
     runs-on: ubuntu-latest
+    needs: plan
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+        if: needs.plan.outputs.heavy == 'true'
       - run: bash scripts/check_exam_proxy_route.sh
+        if: needs.plan.outputs.heavy == 'true'
 
   # 브라우저 e2e(#168) — 개발 스택(dev-login) + 실제 에이전트·작은 workstation 을 띄워 Playwright 로 돈다.
   # 「사람 확인」으로 남던 화면·터미널 흐름(web/e2e/*.spec.ts)을 병합 전에 잡는다. `scripts/ci.sh all` 에는 넣지 않는다
   # (docker·7777 포트가 필요하다) — 공장 PR 도 GitHub App 토큰으로 만들어 이 잡이 돈다.
   e2e:
     runs-on: ubuntu-latest
+    needs: plan
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+        if: needs.plan.outputs.heavy == 'true'
         with:
           fetch-depth: 0
       - uses: actions/setup-node@v4
+        if: needs.plan.outputs.heavy == 'true'
         with:
           node-version: 26
           cache: npm
           cache-dependency-path: web/package-lock.json
       - run: scripts/ci.sh e2e
+        if: needs.plan.outputs.heavy == 'true'
       # workstation 이미지는 크다 — 그 폴더를 바꾼 PR 만 빌드해 실제로 띄워 본다(#125: root·IS_SANDBOX·claude).
       - name: workstation 이미지 실행 시험
-        if: github.event_name == 'pull_request'
+        if: needs.plan.outputs.heavy == 'true' && github.event_name == 'pull_request'
         run: |
           if git diff --name-only "origin/${{ github.base_ref }}...HEAD" | grep -qE '^(docker/workstation/|scripts/check_workstation_image\.sh$)'; then
             bash scripts/check_workstation_image.sh --build
@@ -100,7 +145,7 @@ jobs:
             echo "docker/workstation 변경 없음 — 건너뛴다(main 은 image.yml 이 올린 이미지로 돈다)"
           fi
       - uses: actions/upload-artifact@v4
-        if: failure()
+        if: needs.plan.outputs.heavy == 'true' && failure()
         with:
           name: e2e-traces
           path: web/test-results/

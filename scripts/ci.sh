@@ -82,6 +82,8 @@ release() {
   # 필수 검사 목록 드리프트(#183): ci.yml 잡 == pr-merge.sh REQUIRED. ruleset 쪽은 release.yml ruleset 잡.
   bash scripts/check_required_test.sh
   bash scripts/check_required.sh
+  # PR 검사 계획(#266): 문서만 바뀐 PR 의 무거운 단계 건너뜀 판정.
+  bash scripts/changed_test.sh
 }
 
 # 브라우저 e2e(#168): 개발 스택(compose.dev.yaml + compose.e2e.yaml)을 따로 프로젝트 이름으로 올리고
