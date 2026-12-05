@@ -60,7 +60,7 @@ jobs:
   # Stop at once, before any runner minute goes to setup, while the secret is not registered.
   token:
     runs-on: ubuntu-latest
-    timeout-minutes: 2
+    timeout-minutes: 10
     steps:
       - name: Require CLAUDE_CODE_OAUTH_TOKEN
         env:

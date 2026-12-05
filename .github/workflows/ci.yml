@@ -20,7 +20,7 @@ jobs:
   # plan 은 필수 검사가 아니다(check_required.sh 가 제외).
   plan:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     outputs:
       heavy: ${{ steps.plan.outputs.heavy }}
     steps:
