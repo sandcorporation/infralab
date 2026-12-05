@@ -29,3 +29,13 @@ Single-context: `GLOSSARY.md` at the repo root plus `docs/adr/`. See `docs/agent
 ### 병합
 
 PR 병합은 `scripts/pr-merge.sh <PR>` 로 한다 — 필수 검사(ci.yml backend·web·agent·exam-proxy-route·e2e·factory) 등록·초록을 기다린 뒤 squash 병합한다. 초록 전 병합은 main ruleset(필수 검사, 예외 없음)이 GitHub 에서 거절한다(#172). 공장도 App 토큰으로 이 스크립트를 써서 병합한다.
+
+## git
+
+이슈·명세·브랜치·커밋·PR 규칙은 project-bootstrap references/6-git-conventions.md 를 따른다.
+
+예외:
+- 병합은 `gh pr merge` 대신 `scripts/pr-merge.sh <PR>`(위 「병합」).
+- 공장 브랜치는 `factory/spec-<S>`(spec PR)·`agent/issue-<N>`(Implementer PR).
+- `exp/` 갈래는 실험용이라 병합하지 않는다(ci.yml 이 PR 을 거절).
+- staging 병합 PR 의 `Closes` 는 이슈를 닫지 않으니 staging → main PR 본문에 `Closes` 를 모은다.
