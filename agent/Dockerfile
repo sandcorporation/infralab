@@ -1,4 +1,4 @@
-FROM golang:1.27.3-alpine@sha256:fa3d596898d9f126af7c01d14ee7597bab3f39cccf392ef36b69fe77cd681f18 AS build
+FROM golang:1.27.4-alpine@sha256:70bd7ddea8b6cbe5d6943cde279d6b67feb10cc924fb9100d1d8757c1575b280 AS build
 ARG VERSION=dev
 WORKDIR /src
 COPY go.mod go.sum ./
@@ -7,7 +7,7 @@ COPY *.go ./
 RUN CGO_ENABLED=0 go build -ldflags "-X main.version=${VERSION}" -o /agent .
 
 # linux/amd64·arm64 로 게시한다(image.yml, 아키텍처마다 네이티브 실행기). kind·kubectl 도 그 아키텍처 것을 받는다.
-FROM alpine:3.24.4@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
+FROM alpine:3.25.0@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc
 ARG TARGETARCH
 RUN apk add --no-cache docker-cli bash curl ca-certificates
 RUN curl -fsSLo /usr/local/bin/kind https://kind.sigs.k8s.io/dl/latest/kind-linux-${TARGETARCH:-amd64} \
